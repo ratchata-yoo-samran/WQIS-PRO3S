@@ -35,3 +35,6 @@ openimages_test_sample.csv
 
 # VS Code workspace extras
 .vscode/
+
+# User credentials workbook
+/database/

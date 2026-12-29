@@ -85,8 +85,17 @@
       </div>
     </form>
 
+    <!-- Register link -->
+    <div style="margin-top:18px;text-align:center">
+      <span style="font-size:12.5px;color:var(--text-3)">ยังไม่มีบัญชี?</span>
+      <button type="button" id="showRegister"
+        style="background:none;border:none;cursor:pointer;font-size:12.5px;font-weight:700;color:var(--navy);font-family:inherit;margin-left:4px;padding:0;text-decoration:underline;text-underline-offset:2px">
+        สมัครสมาชิก
+      </button>
+    </div>
+
     <!-- Demo credentials -->
-    <div style="margin-top:20px;border-top:1px solid var(--border-lt);padding-top:16px">
+    <div style="margin-top:14px;border-top:1px solid var(--border-lt);padding-top:14px">
       <button type="button" id="demoToggle" style="background:none;border:none;cursor:pointer;font-size:12px;color:var(--text-3);display:flex;align-items:center;gap:4px;margin:0 auto;font-family:inherit">
         <svg width="12" height="12" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" id="demoChevron">
           <path d="M5 8l5 5 5-5"/>
@@ -97,6 +106,71 @@
     </div>
 
   </div><!-- /login-card -->
+
+  <!-- ══ REGISTER CARD ══ -->
+  <div class="login-card" id="registerCard" style="display:none;animation:fadeUp .3s ease">
+    <div class="login-logo-wrap" style="margin-bottom:18px">
+      <div class="login-title" style="font-size:20px">สมัครสมาชิก</div>
+      <div class="login-subtitle">สร้างบัญชีใหม่สำหรับ PRO3S WQIS</div>
+    </div>
+
+    <div id="regError" class="alert alert-error mb-16" style="display:none">
+      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0">
+        <circle cx="10" cy="10" r="8"/><path d="M10 7v4M10 14h.01"/>
+      </svg>
+      <span id="regErrorText">เกิดข้อผิดพลาด</span>
+    </div>
+    <div id="regSuccess" style="display:none;background:#d1fae5;border:1px solid #6ee7b7;border-radius:8px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#065f46;display:none;align-items:center;gap:8px">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="20 6 9 17 4 12"/></svg>
+      <span id="regSuccessText">สมัครสมาชิกสำเร็จ!</span>
+    </div>
+
+    <form id="registerForm" autocomplete="off">
+      <div style="display:flex;flex-direction:column;gap:13px">
+
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label">ชื่อ-นามสกุล <span style="color:#ef4444">*</span></label>
+          <input class="form-control" type="text" id="reg-name" placeholder="เช่น สมชาย วิศวกร" autocomplete="off" required/>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label">Email / ชื่อผู้ใช้ <span style="color:#ef4444">*</span></label>
+          <input class="form-control" type="text" id="reg-username" placeholder="เช่น somchai@company.com" autocomplete="off" required/>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label">บทบาท</label>
+          <select class="form-control" id="reg-role" style="cursor:pointer">
+            <option value="inspector">Inspector — ตรวจสอบแนวเชื่อม</option>
+            <option value="viewer">Viewer — ดูรายงานเท่านั้น</option>
+          </select>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label">รหัสผ่าน <span style="color:#ef4444">*</span></label>
+          <input class="form-control" type="password" id="reg-password" placeholder="อย่างน้อย 6 ตัวอักษร" autocomplete="new-password" required/>
+        </div>
+
+        <div class="form-group" style="margin-bottom:0">
+          <label class="form-label">ยืนยันรหัสผ่าน <span style="color:#ef4444">*</span></label>
+          <input class="form-control" type="password" id="reg-confirm" placeholder="กรอกรหัสผ่านอีกครั้ง" autocomplete="new-password" required/>
+        </div>
+
+        <button type="submit" class="login-btn" id="regBtn" style="margin-top:4px">
+          <div class="login-spinner" id="regSpinner"></div>
+          <span id="regBtnText">สมัครสมาชิก</span>
+        </button>
+      </div>
+    </form>
+
+    <div style="margin-top:16px;text-align:center">
+      <span style="font-size:12.5px;color:var(--text-3)">มีบัญชีแล้ว?</span>
+      <button type="button" id="showLogin"
+        style="background:none;border:none;cursor:pointer;font-size:12.5px;font-weight:700;color:var(--navy);font-family:inherit;margin-left:4px;padding:0;text-decoration:underline;text-underline-offset:2px">
+        เข้าสู่ระบบ
+      </button>
+    </div>
+  </div><!-- /registerCard -->
 
   <div class="login-footer">
     PRO3S WQIS v1.0.0 &nbsp;·&nbsp; Industrial QA/QC Platform &nbsp;·&nbsp; © 2026 PRO3S
@@ -234,12 +308,92 @@ loginBtn.addEventListener('click', e => {
 
 // Shake on error
 function shakeCard() {
-  const card = document.querySelector('.login-card');
+  const card = document.querySelector('.login-card:not(#registerCard)');
   card.style.animation = 'none';
-  card.getBoundingClientRect(); // reflow
+  card.getBoundingClientRect();
   card.style.animation = 'shakeX 0.45s ease';
   card.addEventListener('animationend', () => { card.style.animation = ''; }, { once:true });
 }
+
+// ── Toggle login ↔ register ──────────────────────────────────────────
+const loginCard    = document.querySelector('.login-card:not(#registerCard)');
+const registerCard = document.getElementById('registerCard');
+
+document.getElementById('showRegister').addEventListener('click', () => {
+  loginCard.style.display    = 'none';
+  registerCard.style.display = 'block';
+  document.getElementById('reg-name').focus();
+  hideRegError(); hideRegSuccess();
+});
+document.getElementById('showLogin').addEventListener('click', () => {
+  registerCard.style.display = 'none';
+  loginCard.style.display    = 'block';
+  document.getElementById('username').focus();
+});
+
+// ── Register form ────────────────────────────────────────────────────
+const regForm    = document.getElementById('registerForm');
+const regBtn     = document.getElementById('regBtn');
+const regSpinner = document.getElementById('regSpinner');
+const regBtnText = document.getElementById('regBtnText');
+
+function showRegError(msg) {
+  document.getElementById('regError').style.display = 'flex';
+  document.getElementById('regErrorText').textContent = msg;
+  document.getElementById('regSuccess').style.display = 'none';
+}
+function hideRegError() { document.getElementById('regError').style.display = 'none'; }
+function showRegSuccess(msg) {
+  document.getElementById('regSuccess').style.display = 'flex';
+  document.getElementById('regSuccessText').textContent = msg;
+  document.getElementById('regError').style.display = 'none';
+}
+function hideRegSuccess() { document.getElementById('regSuccess').style.display = 'none'; }
+
+regForm.addEventListener('submit', async e => {
+  e.preventDefault();
+  hideRegError(); hideRegSuccess();
+
+  const name     = document.getElementById('reg-name').value.trim();
+  const username = document.getElementById('reg-username').value.trim();
+  const role     = document.getElementById('reg-role').value;
+  const password = document.getElementById('reg-password').value;
+  const confirm  = document.getElementById('reg-confirm').value;
+
+  if (password !== confirm) { showRegError('รหัสผ่านไม่ตรงกัน กรุณาตรวจสอบใหม่'); return; }
+
+  regBtn.disabled = true;
+  regSpinner.style.display = 'block';
+  regBtnText.textContent = 'กำลังสมัคร…';
+
+  await new Promise(r => setTimeout(r, 500));
+
+  const result = Auth.register(name, username, password, role);
+
+  regSpinner.style.display = 'none';
+  regBtn.disabled = false;
+  regBtnText.textContent = 'สมัครสมาชิก';
+
+  if (!result.ok) {
+    showRegError(result.error || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+    return;
+  }
+
+  showRegSuccess(`สมัครสำเร็จ! ยินดีต้อนรับ ${name} — กำลังเข้าสู่ระบบ…`);
+  regForm.reset();
+
+  // Auto-login after register
+  await new Promise(r => setTimeout(r, 1200));
+  const loginResult = await Auth.login(username, password, true);
+  if (loginResult.ok) {
+    window.location.replace('WQIS-PRO3S.html');
+  } else {
+    registerCard.style.display = 'none';
+    loginCard.style.display    = 'block';
+    document.getElementById('username').value = username;
+    document.getElementById('username').focus();
+  }
+});
 </script>
 <style>
 @keyframes shakeX {
@@ -252,6 +406,10 @@ function shakeCard() {
 }
 @keyframes rippleOut {
   to { transform:scale(4); opacity:0; }
+}
+@keyframes fadeUp {
+  from { opacity:0; transform:translateY(16px); }
+  to   { opacity:1; transform:translateY(0); }
 }
 </style>
 </body>
