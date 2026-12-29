@@ -41,6 +41,32 @@
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
 
+# AI Inspect calls the same path locally and in production
+[[redirects]]
+  from = "/api/analyze-weld"
+  to = "/.netlify/functions/analyze-weld"
+  status = 200
+  force = true
+
+# Block sensitive local-only files from public access
+[[redirects]]
+  from = "/database/*"
+  to = "/login.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/netlify/*"
+  to = "/login.html"
+  status = 404
+  force = true
+
+[[redirects]]
+  from = "/generated-users.js"
+  to = "/login.html"
+  status = 404
+  force = true
+
 [[redirects]]
   from = "/"
   to = "/login.html"

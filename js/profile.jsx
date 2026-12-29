@@ -165,7 +165,8 @@ const ProfileScreen = ({ onBack, lang }) => {
   // ── Real-time: notify sidebar immediately, debounce localStorage persist ──
   React.useEffect(() => {
     if (!mountedRef.current) { mountedRef.current = true; return; }
-    // Notify sidebar/topbar immediately (real-time update)
+    // Persist first: sidebar/topbar re-read localStorage when notified
+    persistProfile(username, profile);
     window.dispatchEvent(new CustomEvent('wqis:profile-updated'));
     // Show "saving..." then auto-save after 600ms
     setSaveStatus('saving');
@@ -217,6 +218,8 @@ const ProfileScreen = ({ onBack, lang }) => {
     if (!pwd.current)                       { setPwdErr(t('prof.pwd_missing')); return; }
     if (pwd.newPwd.length < 6)              { setPwdErr(t('prof.pwd_too_short')); return; }
     if (pwd.newPwd !== pwd.confirm)         { setPwdErr(t('prof.pwd_mismatch')); return; }
+    const res = Auth.changePassword(pwd.current, pwd.newPwd);
+    if (!res.ok) { setPwdErr(t(`prof.pwd_${res.reason}`)); return; }
     if (window.showToast) window.showToast(t('prof.pwd_change_ok'), 'success');
     setPwd({ current: '', newPwd: '', confirm: '' });
   };

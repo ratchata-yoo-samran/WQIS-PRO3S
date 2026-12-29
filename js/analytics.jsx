@@ -7,17 +7,15 @@ const AnalyticsScreen = ({ projects, inspections, lang }) => {
 
   // ── Aggregate stats ──
   const totalInspected = insp.length;
-  const passCount  = insp.filter(i => i.result === 'pass').length;
-  const failCount  = totalInspected - passCount;
-  const passRate   = totalInspected ? (passCount / totalInspected * 100).toFixed(1) : '0.0';
+  const { pass: passCount, fail: failCount, pending: pendingCount, rate } = inspStats(insp);
+  const passRate   = rate.toFixed(1);
 
   // ── Pass rate by project ──
   const projBarData = proj
     .filter(p => p.status !== 'planning')
     .map(p => {
       const pi = insp.filter(i => i.projectId === p.id);
-      const pp = pi.filter(i => i.result === 'pass').length;
-      return { label: p.code, value: pi.length ? Math.round(pp / pi.length * 100) : 0 };
+      return { label: p.code, value: Math.round(inspStats(pi).rate) };
     });
 
   // ── Weld-type breakdown ──
@@ -31,7 +29,7 @@ const AnalyticsScreen = ({ projects, inspections, lang }) => {
   // ── Welder ranking ──
   const welderMap = {};
   insp.forEach(i => {
-    if (!i.welder) return;
+    if (!i.welder || !isJudged(i)) return;
     if (!welderMap[i.welder]) welderMap[i.welder] = { name: i.welder, pass: 0, total: 0 };
     welderMap[i.welder].total++;
     if (i.result === 'pass') welderMap[i.welder].pass++;
@@ -179,9 +177,9 @@ const AnalyticsScreen = ({ projects, inspections, lang }) => {
           </div>
           <div className="card-body">
             <DonutChart
-              labels={[`${t('status.pass')} (${passCount})`, `${t('status.fail')} (${failCount})`]}
-              data={[passCount || 1, failCount]}
-              colors={['#28a745', '#dc3545']}
+              labels={[`${t('status.pass')} (${passCount})`, `${t('status.fail')} (${failCount})`, `${t('status.pending')} (${pendingCount})`]}
+              data={[passCount, failCount, pendingCount]}
+              colors={['#28a745', '#dc3545', '#fd7e14']}
               height={200}
             />
           </div>
@@ -268,9 +266,8 @@ const AnalyticsScreen = ({ projects, inspections, lang }) => {
             <tbody>
               {proj.map(p => {
                 const pi   = insp.filter(i => i.projectId === p.id);
-                const pp   = pi.filter(i => i.result === 'pass').length;
-                const pf   = pi.length - pp;
-                const rate = pi.length ? Math.round(pp / pi.length * 100) : 0;
+                const { pass: pp, fail: pf, rate: rawRate } = inspStats(pi);
+                const rate = Math.round(rawRate);
                 const STATUS_BADGE = { planning: 'warning', active: 'teal', completed: 'success' };
                 const STATUS_LABEL = { planning: t('status.planning'), active: t('status.active'), completed: t('status.completed') };
                 return (

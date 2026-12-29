@@ -31,6 +31,10 @@ const NAV_ITEMS = [
     icon:(s=18)=><svg width={s} height={s} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg> },
 ];
 
+// Pages that need more than 'view'
+const PAGE_PERMS = { inspect: 'inspect', users: 'settings', settings: 'settings' };
+const canOpenPage = id => !PAGE_PERMS[id] || userCan(PAGE_PERMS[id]);
+
 const getPageLabel = (id) => {
   const item = NAV_ITEMS.find(n => n.id === id);
   return item ? (window.t ? window.t(item.labelKey) : item.labelKey) : id;
@@ -275,7 +279,7 @@ const Sidebar = ({ active, onNav, collapsed, onToggle, lang }) => {
 
   const groups = [];
   let lastGroup = null;
-  NAV_ITEMS.forEach(item => {
+  NAV_ITEMS.filter(item => canOpenPage(item.id)).forEach(item => {
     if (item.group !== lastGroup) { groups.push({ group: item.group, items: [] }); lastGroup = item.group; }
     groups[groups.length - 1].items.push(item);
   });
@@ -488,7 +492,7 @@ const ThemePanel = ({ theme, onThemeChange, onClose, lang }) => {
 };
 
 // ── Topbar ───────────────────────────────────────────────────────────────────
-const Topbar = ({ active, theme, onToggleTheme, onThemeChange, onNotifications, onProfile, accent, onAccentChange, lang, onLangChange }) => {
+const Topbar = ({ active, theme, onToggleTheme, onThemeChange, onNotifications, hasUnread, onProfile, accent, onAccentChange, lang, onLangChange }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k;
   const pageLabel = getPageLabel(active);
   const ACCENTS   = ['#ff8c1a','#4fa8ff','#a06bff','#2dd4a4'];
@@ -599,7 +603,7 @@ const Topbar = ({ active, theme, onToggleTheme, onThemeChange, onNotifications, 
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
             <path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 01-3.4 0"/>
           </svg>
-          <span className="notif-dot"/>
+          {hasUnread && <span className="notif-dot"/>}
         </button>
 
         {/* Profile avatar */}
@@ -627,15 +631,16 @@ const Topbar = ({ active, theme, onToggleTheme, onThemeChange, onNotifications, 
 };
 
 // ── NotificationsDrawer ──────────────────────────────────────────────────────
-const NotificationsDrawer = ({ open, onClose, lang }) => {
+const NotificationsDrawer = ({ open, onClose, items, seen, onViewAll, lang }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k;
-  const NOTIFS = [
-    { id:1, type:'fail', title:'ผล FAIL — TPA Chonburi',    body:'W-0041 ไม่ผ่าน ISO 5817 Grade C',          time:'5 นาทีที่แล้ว',   read:false },
-    { id:2, type:'info', title:'นำเข้าภาพสำเร็จ',           body:'24 รายการ — CPF-RYG Batch #7',              time:'1 ชั่วโมงที่แล้ว', read:false },
-    { id:3, type:'ok',   title:'โปรเจคเสร็จสมบูรณ์',       body:'Dutch Mill SRB ผ่านครบ 100% (312 แนว)',     time:'3 ชั่วโมงที่แล้ว', read:true  },
-    { id:4, type:'info', title:'รายงานประจำวันพร้อมแล้ว',  body:'สรุปผล 15 พ.ค. 2026 — 47 แนวเชื่อม',        time:'6 ชั่วโมงที่แล้ว', read:true  },
-    { id:5, type:'ok',   title:'AI ตรวจสอบเสร็จแบตช์',     body:'W-0038 → W-0042 ผ่านทั้ง 5 แนว',           time:'เมื่อวาน 14:22',   read:true  },
-  ];
+  const NOTIFS = items.map(i => ({
+    id: i.id,
+    type: i.result === 'fail' ? 'fail' : 'info',
+    title: `${i.result === 'fail' ? t('notif.fail') : t('notif.review')} — ${i.projectCode}`,
+    body: [i.weldId, i.comment].filter(Boolean).join(' · '),
+    time: i.date,
+    read: seen.includes(i.id),
+  }));
 
   const TYPE_STYLE = {
     fail: { bg:'var(--red-soft)',    fg:'var(--red)'   },
@@ -667,6 +672,9 @@ const NotificationsDrawer = ({ open, onClose, lang }) => {
         </div>
 
         <div className="drawer-body">
+          {NOTIFS.length === 0 && (
+            <div className="text-sm text-muted" style={{textAlign:'center',padding:32}}>{t('notif.empty')}</div>
+          )}
           {NOTIFS.map(n => (
             <div key={n.id} className={`notif-item${n.read ? ' read' : ''}`}>
               <TypeIcon type={n.type}/>
@@ -681,7 +689,7 @@ const NotificationsDrawer = ({ open, onClose, lang }) => {
         </div>
 
         <div className="drawer-footer">
-          <button className="btn btn-ghost btn-sm" style={{width:'100%',justifyContent:'center'}}>
+          <button className="btn btn-ghost btn-sm" style={{width:'100%',justifyContent:'center'}} onClick={onViewAll}>
             {t('notif.view_all')}
           </button>
         </div>

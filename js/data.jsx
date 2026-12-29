@@ -104,3 +104,21 @@ const WQIS_DATA = {
 
   weldTypes: ['GTAW (TIG)','GMAW (MIG/MAG)','SMAW (MMA)','FCAW','SAW','PAW'],
 };
+
+// Local calendar date (toISOString() is UTC: yesterday until 07:00 in Thailand)
+const localISODate = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+// Anything that is neither pass nor fail ('review', 'pending', empty) still awaits a verdict.
+const isJudged = i => i.result === 'pass' || i.result === 'fail';
+const inspStats = list => {
+  const pass = list.filter(i => i.result === 'pass').length;
+  const fail = list.filter(i => i.result === 'fail').length;
+  const judged = pass + fail;
+  return { total: list.length, pass, fail, pending: list.length - judged,
+           rate: judged ? pass / judged * 100 : 0 };
+};
+
+// Role check for the signed-in user; App registers the real one.
+const userCan = action => !!(window.wqisCan && window.wqisCan(action));
+const denyToast = () => window.showToast && window.showToast(window.t('auth.no_permission'), 'warning');

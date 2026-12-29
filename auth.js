@@ -23,11 +23,37 @@
         : DEMO_USERS;
 
     const SESSION_KEY = 'wqis_session';
+    const REG_KEY     = 'wqis-registered-users';
     const TTL_SHORT   = 2  * 60 * 60 * 1000;      // 2 h
     const TTL_LONG    = 7  * 24 * 60 * 60 * 1000; // 7 d
 
+    const getRegistered = () => {
+        try { return JSON.parse(localStorage.getItem(REG_KEY) || '[]'); } catch (_) { return []; }
+    };
+
+    const makeSession = (u, remember) => ({
+        userId: u.id, username: u.username,
+        name: u.name, role: u.role, avatar: u.avatar,
+        expiry: Date.now() + (remember ? TTL_LONG : TTL_SHORT),
+        remember,
+    });
+
     window.Auth = {
         async login(username, password, remember) {
+            const lookup = String(username || '').trim().toLowerCase();
+
+            // Always check locally-registered users first (works on all modes)
+            const regUser = getRegistered().find(u =>
+                u.status !== 'disabled' &&
+                String(u.username || '').toLowerCase() === lookup &&
+                u.password === password
+            );
+            if (regUser) {
+                const session = makeSession(regUser, remember);
+                try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
+                return { ok: true, session };
+            }
+
             if (IS_WEB) {
                 // Web: validate server-side (credentials never leave the server)
                 try {
@@ -48,22 +74,51 @@
                 }
             }
 
-            // Electron: local check
-            const lookup = username.toLowerCase();
+            // Local/Electron: check built-in users
             const u = USERS.find(x =>
                 x.status !== 'disabled' &&
                 String(x.username || '').toLowerCase() === lookup &&
                 x.password === password
             );
             if (!u) return { ok: false };
-            const session = {
-                userId: u.id, username: u.username,
-                name: u.name, role: u.role, avatar: u.avatar,
-                expiry: Date.now() + (remember ? TTL_LONG : TTL_SHORT),
-                remember,
-            };
+            const session = makeSession(u, remember);
             try { localStorage.setItem(SESSION_KEY, JSON.stringify(session)); } catch (_) {}
             return { ok: true, session };
+        },
+
+        register(name, username, password, role) {
+            const lookup = String(username || '').trim().toLowerCase();
+            if (!name || !lookup || !password) return { ok: false, error: 'กรุณากรอกข้อมูลให้ครบ' };
+            if (password.length < 6)            return { ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' };
+            const allUsers = [...USERS, ...getRegistered()];
+            if (allUsers.some(u => String(u.username||'').toLowerCase() === lookup))
+                return { ok: false, error: 'ชื่อผู้ใช้นี้มีอยู่แล้ว กรุณาใช้ชื่ออื่น' };
+            const newUser = {
+                id: Date.now(), username: username.trim(), password,
+                name: name.trim(), role: role === 'viewer' ? 'viewer' : 'inspector', // self-registration never grants admin
+                avatar: name.trim().charAt(0).toUpperCase(),
+                status: 'active', registeredAt: new Date().toISOString(),
+            };
+            const registered = getRegistered();
+            registered.push(newUser);
+            try { localStorage.setItem(REG_KEY, JSON.stringify(registered)); } catch (_) {}
+            return { ok: true, user: newUser };
+        },
+
+        getRegisteredUsers() { return getRegistered(); },
+
+        // Only self-registered accounts live in this browser; the rest come from
+        // the user workbook / Netlify env vars and cannot be changed here.
+        changePassword(current, next) {
+            const lookup = String(this.getSession()?.username || '').toLowerCase();
+            const registered = getRegistered();
+            const user = registered.find(u => String(u.username || '').toLowerCase() === lookup);
+            if (!user) return { ok: false, reason: 'managed' };
+            if (user.password !== current) return { ok: false, reason: 'wrong' };
+            user.password = next;
+            try { localStorage.setItem(REG_KEY, JSON.stringify(registered)); }
+            catch (_) { return { ok: false, reason: 'save_err' }; }
+            return { ok: true };
         },
 
         logout() {

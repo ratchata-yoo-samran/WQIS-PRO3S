@@ -18,7 +18,7 @@ const ProjectModal = ({ project, onSave, onClose, lang }) => {
       ...form,
       totalWelds: parseInt(form.totalWelds)||0,
       inspected: isEdit ? (project.inspected||0) : 0,
-      id: isEdit ? project.id : `PRJ-${String(Date.now()).slice(-4)}`,
+      id: isEdit ? project.id : `PRJ-${Date.now()}`,
       code: isEdit ? project.code : form.name.split(' ').map(w=>w[0]).join('').toUpperCase().slice(0,8),
       staff: isEdit ? project.staff : [],
     });
@@ -251,8 +251,8 @@ const ProjectDetail = ({ project, inspections, onUpdateProject }) => {
                       <td><code style={{fontSize:11.5,color:'var(--navy)'}}>{ins.weldId}</code></td>
                       <td className="text-sm">{ins.weldType}</td>
                       <td className="text-sm">{ins.welder}</td>
-                      <td><span className={`badge badge-${ins.aiResult==='pass'?'success':'danger'}`} style={{fontSize:10}}>{ins.aiResult==='pass'?'PASS':'FAIL'}</span></td>
-                      <td><span className={`badge badge-${ins.result==='pass'?'success':'danger'}`}>{ins.result==='pass' ? t('status.pass') : t('status.fail')}</span></td>
+                      <td><span className={`badge badge-${ins.aiResult==='pass'?'success':ins.aiResult==='fail'?'danger':'gray'}`} style={{fontSize:10}}>{ins.aiResult==='pass'?'PASS':ins.aiResult==='fail'?'FAIL':t('status.pending')}</span></td>
+                      <td><span className={`badge badge-${ins.result==='pass'?'success':ins.result==='fail'?'danger':'gray'}`}>{ins.result==='pass' ? t('status.pass') : ins.result==='fail' ? t('status.fail') : t('status.pending')}</span></td>
                       <td className="text-sm text-muted">{ins.date}</td>
                       <td className="text-sm text-muted" style={{maxWidth:160,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{ins.comment||'—'}</td>
                     </tr>
@@ -266,9 +266,9 @@ const ProjectDetail = ({ project, inspections, onUpdateProject }) => {
       {activeTab === 'staff' && (
         <div>
           <div style={{display:'flex',justifyContent:'flex-end',marginBottom:12}}>
-            <button className="btn btn-primary btn-sm" onClick={()=>setStaffModal('add')}>
+            {userCan('edit') && <button className="btn btn-primary btn-sm" onClick={()=>setStaffModal('add')}>
               {t('btn.add_member')}
-            </button>
+            </button>}
           </div>
           {project.staff.length === 0
             ? <div className="empty-state">
@@ -287,7 +287,7 @@ const ProjectDetail = ({ project, inspections, onUpdateProject }) => {
                         <td className="text-sm">{s.team||'—'}</td>
                         <td className="text-sm">{s.cert||'—'}</td>
                         <td>
-                          <div style={{display:'flex',gap:4}}>
+                          {userCan('edit') && <div style={{display:'flex',gap:4}}>
                             <button className="btn btn-ghost btn-icon" title="แก้ไข" onClick={()=>setStaffModal(s)}>
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
                             </button>
@@ -295,7 +295,7 @@ const ProjectDetail = ({ project, inspections, onUpdateProject }) => {
                                     style={{color:'var(--red)'}}>
                               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
                             </button>
-                          </div>
+                          </div>}
                         </td>
                       </tr>
                     ))}
@@ -339,6 +339,7 @@ const ProjectsScreen = ({ projects, setProjects, inspections, lang }) => {
   );
 
   const saveProject = proj => {
+    if (!userCan('edit')) { denyToast(); return; }
     setProjects(prev => {
       const exists = prev.find(p => p.id === proj.id);
       return exists ? prev.map(p => p.id === proj.id ? proj : p) : [...prev, proj];
@@ -350,6 +351,7 @@ const ProjectsScreen = ({ projects, setProjects, inspections, lang }) => {
   };
 
   const deleteProject = id => {
+    if (!userCan('delete')) { denyToast(); return; }
     const proj = projects.find(p => p.id === id);
     setProjects(prev => prev.filter(p => p.id !== id));
     if (typeof window !== 'undefined' && window.showToast && proj) {
@@ -370,10 +372,10 @@ const ProjectsScreen = ({ projects, setProjects, inspections, lang }) => {
           <div className="page-sub">{t('proj.sub')}</div>
         </div>
         <div className="page-hd-right">
-          <button className="btn btn-primary" onClick={()=>setModal('add')}>
+          {userCan('edit') && <button className="btn btn-primary" onClick={()=>setModal('add')}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
             {t('btn.add_project')}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -435,12 +437,12 @@ const ProjectsScreen = ({ projects, setProjects, inspections, lang }) => {
                       <td><span className={`badge badge-${STATUS_BADGE[p.status]||'gray'}`}>{STATUS_LABELS[p.status]||p.status}</span></td>
                       <td>
                         <div style={{display:'flex',gap:4,justifyContent:'flex-end'}} onClick={e=>e.stopPropagation()}>
-                          <button className="btn btn-ghost btn-icon btn-sm" title="แก้ไข" onClick={()=>setModal(p)}>
+                          {userCan('edit') && <button className="btn btn-ghost btn-icon btn-sm" title="แก้ไข" onClick={()=>setModal(p)}>
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 00-2 2v14a2 2 0 002 2h14a2 2 0 002-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 013 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                          </button>
-                          <button className="btn btn-ghost btn-icon btn-sm" title="ลบ" style={{color:'var(--red)'}} onClick={()=>setDelProject(p)}>
+                          </button>}
+                          {userCan('delete') && <button className="btn btn-ghost btn-icon btn-sm" title="ลบ" style={{color:'var(--red)'}} onClick={()=>setDelProject(p)}>
                             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6M10 11v6M14 11v6M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
-                          </button>
+                          </button>}
                           <span style={{color:'var(--text-3)',display:'flex',alignItems:'center',paddingLeft:4}}>
                             {isOpen ? '▲' : '▼'}
                           </span>

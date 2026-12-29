@@ -1,6 +1,6 @@
 /* global React, window */
 
-const SettingsScreen = ({ settings, setSettings, lang }) => {
+const SettingsScreen = ({ settings, setSettings, backupData, onImport, lang }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k;
   const [saveStatus, setSaveStatus] = React.useState('idle'); // 'idle'|'saving'|'saved'
   const saveDebounce = React.useRef(null);
@@ -28,6 +28,34 @@ const SettingsScreen = ({ settings, setSettings, lang }) => {
       cur[keys[keys.length - 1]] = value;
       return next;
     });
+  };
+
+  const importRef = React.useRef(null);
+
+  const exportBackup = () => {
+    let users;
+    try { users = JSON.parse(localStorage.getItem('wqis-users')) || undefined; } catch (_) {}
+    const data = { app: 'wqis', version: 1, exportedAt: new Date().toISOString(), ...backupData, users };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url; a.download = `wqis-backup-${localISODate()}.json`; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const importBackup = async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let d;
+    try { d = JSON.parse(await file.text()); } catch (_) {}
+    const isList = l => Array.isArray(l) && l.every(x => x && typeof x === 'object' && x.id != null);
+    const valid = d && ['projects', 'inspections', 'standards'].every(k => isList(d[k]))
+      && d.projects.every(p => typeof p.name === 'string' && typeof p.code === 'string')
+      && (d.users === undefined || isList(d.users));
+    if (!valid) { window.showToast && window.showToast(t('set.import_bad'), 'error'); return; }
+    if (!window.confirm(t('set.import_confirm'))) return;
+    onImport(d);
+    window.showToast && window.showToast(t('set.import_ok'), 'success');
   };
 
   const saveNow = () => {
@@ -205,11 +233,12 @@ const SettingsScreen = ({ settings, setSettings, lang }) => {
             />
             <div style={{display:'flex',gap:12,flexWrap:'wrap'}}>
               <button className="btn btn-secondary"
-                      onClick={()=>{ const d=JSON.stringify(WQIS_DATA,null,2); const b=new Blob([d],{type:'application/json'}); const u=URL.createObjectURL(b); const a=document.createElement('a'); a.href=u; a.download='wqis-backup.json'; a.click(); URL.revokeObjectURL(u); }}>
+                      onClick={exportBackup}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
                 {t('btn.export')}
               </button>
-              <button className="btn btn-ghost">
+              <input ref={importRef} type="file" accept=".json,application/json" hidden onChange={importBackup}/>
+              <button className="btn btn-ghost" onClick={()=>importRef.current.click()}>
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                 {t('btn.import')}
               </button>

@@ -170,10 +170,26 @@ const App = () => {
     try { const d = localStorage.getItem(key); return d ? JSON.parse(d) : fallback; } catch(_) { return fallback; }
   };
 
+  // Records saved by older versions could share a 4-digit id; make them unique once.
+  const uniqueIds = list => {
+    const seen = new Set();
+    return list.map((x, n) => {
+      const id = seen.has(x.id) ? `${x.id}-${n}` : x.id;
+      seen.add(id);
+      return id === x.id ? x : { ...x, id };
+    });
+  };
+
+  // Role is fixed at sign-in so a session expiring mid-work does not lock the screen
+  const role = React.useMemo(() => Auth.getSession()?.role, [phase]);
+  window.wqisCan = action => Auth.can(role, action);
+
   const [projects,    setProjects]    = React.useState(() => loadStored('wqis-projects',    WQIS_DATA.projects));
-  const [inspections, setInspections] = React.useState(() => loadStored('wqis-inspections', WQIS_DATA.inspections));
+  const [inspections, setInspections] = React.useState(() => uniqueIds(loadStored('wqis-inspections', WQIS_DATA.inspections)));
   const [standards,   setStandards]   = React.useState(() => loadStored('wqis-standards',   WQIS_DATA.standards));
   const [appSettings, setAppSettings] = React.useState(() => loadStored('wqis-settings',    WQIS_DATA.settings));
+
+  const [notifSeen, setNotifSeen] = React.useState(() => loadStored('wqis-notif-seen', []));
 
   // ── Toast system ──
   const [toasts, setToasts] = React.useState([]);
@@ -271,17 +287,45 @@ const App = () => {
   }
 
   // ── App ──
+  const guard = (setter, action) => value => userCan(action) ? setter(value) : denyToast();
+  const editInspections = guard(setInspections, 'edit');
+  const editProjects    = guard(setProjects, 'edit');
+  const editStandards   = guard(setStandards, 'edit');
+
+  const importBackup = d => {
+    if (!userCan('settings')) { denyToast(); return; }
+    const s = d.settings || {}, base = WQIS_DATA.settings;
+    setProjects(d.projects.map(p => ({ ...p, staff: Array.isArray(p.staff) ? p.staff : [] })));
+    setInspections(uniqueIds(d.inspections));
+    setStandards(d.standards);
+    setAppSettings({ ...base, ...s,
+      notifications: { ...base.notifications, ...s.notifications }, ai: { ...base.ai, ...s.ai } });
+    if (d.users) localStorage.setItem('wqis-users', JSON.stringify(d.users));
+  };
+
+  const prefs = appSettings.notifications || {};
+  const notifItems = prefs.inApp === false ? [] : inspections
+    .filter(i => i.result !== 'pass' && (i.result !== 'fail' || prefs.failAlert !== false))
+    .slice(0, 10)
+    .map(i => ({ ...i, projectCode: projects.find(p => p.id === i.projectId)?.code || i.projectId || '—' }));
+  const closeNotif = () => {
+    const ids = notifItems.map(i => i.id);
+    setNotifSeen(ids);
+    try { localStorage.setItem('wqis-notif-seen', JSON.stringify(ids)); } catch(_) {}
+    setNotifOpen(false);
+  };
+
   const renderPage = () => {
-    switch (page) {
+    switch (canOpenPage(page) ? page : 'dashboard') {
       case 'dashboard':   return <DashboardScreen   projects={projects} inspections={inspections} lang={lang}/>;
-      case 'projects':    return <ProjectsScreen    projects={projects} setProjects={setProjects} inspections={inspections} lang={lang}/>;
-      case 'inspect':     return <AIInspectScreen   projects={projects} inspections={inspections} setInspections={setInspections} setProjects={setProjects} lang={lang}/>;
-      case 'inspections': return <InspectionsScreen inspections={inspections} setInspections={setInspections} projects={projects} lang={lang}/>;
+      case 'projects':    return <ProjectsScreen    projects={projects} setProjects={editProjects} inspections={inspections} lang={lang}/>;
+      case 'inspect':     return <AIInspectScreen   projects={projects} inspections={inspections} setInspections={editInspections} setProjects={editProjects} settings={appSettings} lang={lang}/>;
+      case 'inspections': return <InspectionsScreen inspections={inspections} setInspections={editInspections} projects={projects} lang={lang}/>;
       case 'reports':     return <ReportsScreen     projects={projects} inspections={inspections} lang={lang}/>;
       case 'analytics':   return <AnalyticsScreen   projects={projects} inspections={inspections} lang={lang}/>;
-      case 'standards':   return <StandardsScreen   standards={standards} setStandards={setStandards} lang={lang}/>;
+      case 'standards':   return <StandardsScreen   standards={standards} setStandards={editStandards} lang={lang}/>;
       case 'users':       return <UsersTeamsScreen  lang={lang}/>;
-      case 'settings':    return <SettingsScreen    settings={appSettings} setSettings={setAppSettings} lang={lang}/>;
+      case 'settings':    return <SettingsScreen    settings={appSettings} setSettings={setAppSettings} backupData={{ projects, inspections, standards, settings: appSettings }} onImport={importBackup} lang={lang}/>;
       case 'info':        return <InfoScreen        lang={lang}/>;
       case 'drawing3d':   return <Drawing3DScreen   lang={lang}/>;
       case 'profile':     return <ProfileScreen     onBack={() => setPage('dashboard')} lang={lang}/>;
@@ -305,6 +349,7 @@ const App = () => {
           onToggleTheme={toggleTheme}
           onThemeChange={handleThemeChange}
           onNotifications={() => setNotifOpen(true)}
+          hasUnread={notifItems.some(i => !notifSeen.includes(i.id))}
           onProfile={() => setPage('profile')}
           accent={accent}
           onAccentChange={setAccent}
@@ -317,7 +362,8 @@ const App = () => {
           </div>
         </main>
       </div>
-      <NotificationsDrawer open={notifOpen} onClose={() => setNotifOpen(false)} lang={lang}/>
+      <NotificationsDrawer open={notifOpen} onClose={closeNotif} items={notifItems} seen={notifSeen}
+        onViewAll={() => { closeNotif(); setPage('inspections'); }} lang={lang}/>
       <ToastStack toasts={toasts} onRemove={removeToast}/>
       {showDemoNotice && <DemoNoticeModal onClose={() => setShowDemoNotice(false)} session={typeof Auth !== 'undefined' && Auth.getSession ? Auth.getSession() : null}/>}
     </div>

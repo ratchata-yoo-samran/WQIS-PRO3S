@@ -40,7 +40,7 @@ const StandardsScreen = ({ standards, setStandards, lang }) => {
         scope: 'งานเชื่อมทั่วไป',
         fileUrl: url,
         fileName: file.name,
-        uploadDate: new Date().toISOString().slice(0,10),
+        uploadDate: localISODate(),
       };
       setStandards(prev => [newDoc, ...prev]);
       setUploading(false);
@@ -52,6 +52,7 @@ const StandardsScreen = ({ standards, setStandards, lang }) => {
   };
 
   const deleteDoc = id => {
+    if (!userCan('delete')) { denyToast(); return; }
     const doc = standards.find(s => s.id === id);
     if (doc && doc.fileUrl && doc.fileUrl.startsWith('blob:')) URL.revokeObjectURL(doc.fileUrl);
     setStandards(prev => prev.filter(s => s.id !== id));
@@ -82,7 +83,7 @@ const StandardsScreen = ({ standards, setStandards, lang }) => {
             </span>
           )}
           <input ref={fileInputRef} type="file" accept=".pdf" hidden onChange={handleUpload}/>
-          <button className="btn btn-primary" onClick={()=>fileInputRef.current.click()} disabled={uploading}>
+          {userCan('edit') && <button className="btn btn-primary" onClick={()=>fileInputRef.current.click()} disabled={uploading}>
             {uploading ? (
               <>
                 <div style={{width:14,height:14,border:'2px solid rgba(255,255,255,0.3)',borderTopColor:'white',borderRadius:'50%',animation:'spin 0.6s linear infinite'}}/>
@@ -94,7 +95,7 @@ const StandardsScreen = ({ standards, setStandards, lang }) => {
                 {t('btn.upload_pdf')}
               </>
             )}
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -144,10 +145,10 @@ const StandardsScreen = ({ standards, setStandards, lang }) => {
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7z"/><circle cx="12" cy="12" r="3"/></svg>
                   {t('btn.view')}
                 </button>
-                <button className="btn btn-ghost btn-icon" style={{color:'var(--red)'}}
+                {userCan('delete') && <button className="btn btn-ghost btn-icon" style={{color:'var(--red)'}}
                         onClick={()=>setDelDoc(doc)} title="ลบ">
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/></svg>
-                </button>
+                </button>}
               </div>
             </div>
           );

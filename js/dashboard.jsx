@@ -14,7 +14,7 @@ const BarChart = ({ labels, data, color='#1B3A6B', height=200 }) => {
         responsive:true, maintainAspectRatio:false,
         plugins:{ legend:{display:false} },
         scales:{
-          y:{ grid:{color:'rgba(0,0,0,0.05)'}, ticks:{color:'#6C757D',font:{size:11}} },
+          y:{ beginAtZero:true, grid:{color:'rgba(0,0,0,0.05)'}, ticks:{color:'#6C757D',font:{size:11},precision:0} },
           x:{ grid:{display:false}, ticks:{color:'#6C757D',font:{size:11},maxRotation:30} },
         },
       },
@@ -61,7 +61,7 @@ const LineChart = ({ labels, data, color='#0D7377', height=160 }) => {
         responsive:true, maintainAspectRatio:false,
         plugins:{ legend:{display:false} },
         scales:{
-          y:{ grid:{color:'rgba(0,0,0,0.05)'}, ticks:{color:'#6C757D',font:{size:11}} },
+          y:{ beginAtZero:true, grid:{color:'rgba(0,0,0,0.05)'}, ticks:{color:'#6C757D',font:{size:11},precision:0} },
           x:{ grid:{display:false}, ticks:{color:'#6C757D',font:{size:11},maxTicksLimit:8} },
         },
       },
@@ -95,27 +95,27 @@ const DashboardScreen = ({ projects, inspections, lang }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k;
   const totalProjects  = projects.filter(p => p.status !== 'planning').length;
   const totalInspected = inspections.length;
-  const passCount      = inspections.filter(i => i.result === 'pass').length;
-  const failCount      = totalInspected - passCount;
-  const passRate       = totalInspected ? Math.round(passCount / totalInspected * 1000) / 10 : 0;
+  const { pass: passCount, fail: failCount, pending: pendingCount, rate } = inspStats(inspections);
+  const passRate       = Math.round(rate * 10) / 10;
   const pendingWelds   = projects.reduce((s,p) => s + Math.max(0, p.totalWelds - p.inspected), 0);
 
   const activeProjects = projects.filter(p => p.status !== 'planning');
   const barLabels = activeProjects.map(p => p.code);
   const barData   = activeProjects.map(p => p.inspected);
 
-  const donutData   = [passCount, failCount];
-  const donutColors = ['#28a745', '#dc3545'];
-  const donutLabels = [`${t('status.pass')} (${passCount})`, `${t('status.fail')} (${failCount})`];
+  const donutData   = [passCount, failCount, pendingCount];
+  const donutColors = ['#28a745', '#dc3545', '#fd7e14'];
+  const donutLabels = [`${t('status.pass')} (${passCount})`, `${t('status.fail')} (${failCount})`, `${t('status.pending')} (${pendingCount})`];
 
-  const lineLabels = Array.from({length:14}, (_,i) => {
+  const last14 = Array.from({length:14}, (_,i) => {
     const d = new Date();
     d.setDate(d.getDate() - (13 - i));
-    return `${d.getDate()}/${d.getMonth()+1}`;
+    return d;
   });
-  const lineData = [8,12,6,14,18,10,9,16,20,13,11,15,17,14];
+  const lineLabels = last14.map(d => `${d.getDate()}/${d.getMonth()+1}`);
+  const lineData   = last14.map(d => inspections.filter(i => i.date === localISODate(d)).length);
 
-  const recent = [...inspections].reverse().slice(0, 8);
+  const recent = inspections.slice(0, 8);
 
   // Count-up animated values
   const cProjects  = useCountUp(totalProjects);
@@ -187,7 +187,7 @@ const DashboardScreen = ({ projects, inspections, lang }) => {
             </div>
           </div>
           <div className="card-body">
-            <DonutChart labels={[`${t('status.pass')} (${passCount})`, `${t('status.fail')} (${failCount})`]} data={donutData} colors={donutColors} height={200}/>
+            <DonutChart labels={donutLabels} data={donutData} colors={donutColors} height={200}/>
           </div>
         </div>
       </div>
@@ -216,8 +216,8 @@ const DashboardScreen = ({ projects, inspections, lang }) => {
                         {proj ? proj.code : ins.projectId}
                       </td>
                       <td>
-                        <span className={`badge badge-${ins.result==='pass'?'success':'danger'}`}>
-                          {ins.result==='pass' ? t('status.pass') : t('status.fail')}
+                        <span className={`badge badge-${ins.result==='pass'?'success':ins.result==='fail'?'danger':'gray'}`}>
+                          {ins.result==='pass' ? t('status.pass') : ins.result==='fail' ? t('status.fail') : t('status.pending')}
                         </span>
                       </td>
                       <td className="text-sm text-muted">{ins.date}</td>

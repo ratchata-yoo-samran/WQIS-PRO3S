@@ -1,17 +1,18 @@
 /* global React */
 
-const InspectionsScreen = ({ inspections, projects, lang }) => {
+const InspectionsScreen = ({ inspections, setInspections, projects, lang }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k;
   const insp = inspections || [];
   const proj = projects   || [];
 
-  const [search,  setSearch]  = React.useState('');
-  const [filter,  setFilter]  = React.useState('all');
-  const [page,    setPage]    = React.useState(1);
+  const [search,   setSearch]   = React.useState('');
+  const [filter,   setFilter]   = React.useState('all');
+  const [page,     setPage]     = React.useState(1);
+  const [selected, setSelected] = React.useState(new Set());
   const PAGE_SIZE = 15;
 
-  let filtered = [...insp].reverse();
-  if (filter !== 'all') filtered = filtered.filter(i => i.result === filter);
+  let filtered = insp; // newest first: new records are prepended
+  if (filter !== 'all') filtered = filtered.filter(i => filter === 'pending' ? !isJudged(i) : i.result === filter);
   if (search) {
     const q = search.toLowerCase();
     filtered = filtered.filter(i =>
@@ -24,12 +25,49 @@ const InspectionsScreen = ({ inspections, projects, lang }) => {
   }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const paged      = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pagedIds   = paged.map(i => i.id);
 
   const passCount = insp.filter(i => i.result === 'pass').length;
   const failCount = insp.filter(i => i.result === 'fail').length;
 
   const getProject = id => proj.find(p => p.id === id);
+
+  // ── Selection helpers ──
+  const allPageSelected = pagedIds.length > 0 && pagedIds.every(id => selected.has(id));
+  const someSelected    = selected.size > 0;
+
+  const toggleOne = id => {
+    setSelected(prev => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  };
+
+  const togglePage = () => {
+    if (allPageSelected) {
+      setSelected(prev => { const next = new Set(prev); pagedIds.forEach(id => next.delete(id)); return next; });
+    } else {
+      setSelected(prev => { const next = new Set(prev); pagedIds.forEach(id => next.add(id)); return next; });
+    }
+  };
+
+  const selectAll = () => setSelected(new Set(filtered.map(i => i.id)));
+  const clearSel  = () => setSelected(new Set());
+
+  const bulkDelete = () => {
+    if (!setInspections) return;
+    if (!userCan('delete')) { denyToast(); return; }
+    const count = selected.size;
+    if (!window.confirm(`ลบ ${count} รายการที่เลือก?`)) return;
+    setInspections(prev => prev.filter(i => !selected.has(i.id)));
+    setSelected(new Set());
+    window.showToast && window.showToast(`ลบ ${count} รายการแล้ว`, 'success');
+  };
+
+  // reset selection when filter/search changes
+  React.useEffect(() => { setSelected(new Set()); }, [search, filter]);
 
   return (
     <div>
@@ -69,11 +107,53 @@ const InspectionsScreen = ({ inspections, projects, lang }) => {
           </div>
         </div>
 
+        {/* ── Bulk-action toolbar (shows when items selected) ── */}
+        {someSelected && (
+          <div style={{
+            display: 'flex', alignItems: 'center', gap: 12,
+            padding: '10px 20px', background: 'var(--navy)', color: '#fff',
+            borderTop: '1px solid var(--border-lt)', borderBottom: '1px solid var(--border-lt)',
+            flexWrap: 'wrap'
+          }}>
+            <span style={{ fontWeight: 600, fontSize: 13 }}>
+              ✓ เลือกแล้ว {selected.size} รายการ
+            </span>
+            {selected.size < filtered.length && (
+              <button onClick={selectAll}
+                style={{ background: 'transparent', border: '1px solid #ffffff50', color: '#fff',
+                         padding: '3px 10px', borderRadius: 5, fontSize: 12, cursor: 'pointer' }}>
+                เลือกทั้งหมด {filtered.length} รายการ
+              </button>
+            )}
+            <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+              <button onClick={clearSel}
+                style={{ background: 'transparent', border: '1px solid #ffffff50', color: '#fff',
+                         padding: '4px 14px', borderRadius: 5, fontSize: 12, cursor: 'pointer' }}>
+                ยกเลิก
+              </button>
+              {userCan('delete') && <button onClick={bulkDelete}
+                style={{ background: '#ef4444', border: 'none', color: '#fff',
+                         padding: '4px 14px', borderRadius: 5, fontSize: 12,
+                         cursor: 'pointer', fontWeight: 600 }}>
+                🗑 ลบ {selected.size} รายการ
+              </button>}
+            </div>
+          </div>
+        )}
+
         {/* ── Table ── */}
         <div className="tbl-wrap">
           <table className="tbl">
             <thead>
               <tr>
+                <th style={{ width: 40, paddingLeft: 16 }}>
+                  <input type="checkbox"
+                    checked={allPageSelected}
+                    ref={el => { if (el) el.indeterminate = !allPageSelected && pagedIds.some(id => selected.has(id)); }}
+                    onChange={togglePage}
+                    style={{ cursor: 'pointer', accentColor: 'var(--navy)', width: 15, height: 15 }}
+                  />
+                </th>
                 <th>#</th>
                 <th>{t('col.weld_id')}</th>
                 <th>{t('col.project')}</th>
@@ -88,18 +168,30 @@ const InspectionsScreen = ({ inspections, projects, lang }) => {
             <tbody>
               {paged.length === 0 && (
                 <tr>
-                  <td colSpan="9" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-3)' }}>
+                  <td colSpan="10" style={{ textAlign: 'center', padding: '40px', color: 'var(--text-3)' }}>
                     {search || filter !== 'all' ? t('lbl.not_found') : t('lbl.no_records')}
                   </td>
                 </tr>
               )}
               {paged.map((ins, idx) => {
-                const p = getProject(ins.projectId);
-                const rowNum = (page - 1) * PAGE_SIZE + idx + 1;
+                const p        = getProject(ins.projectId);
+                const rowNum   = (page - 1) * PAGE_SIZE + idx + 1;
                 const resultAI = ins.aiResult || 'pending';
                 const resultQC = ins.result   || 'pending';
+                const isSel    = selected.has(ins.id);
                 return (
-                  <tr key={ins.id}>
+                  <tr key={ins.id}
+                    onClick={() => toggleOne(ins.id)}
+                    style={{
+                      cursor: 'pointer',
+                      background: isSel ? 'color-mix(in srgb, var(--navy) 10%, transparent)' : undefined,
+                      transition: 'background 0.1s'
+                    }}>
+                    <td style={{ paddingLeft: 16 }} onClick={e => e.stopPropagation()}>
+                      <input type="checkbox" checked={isSel} onChange={() => toggleOne(ins.id)}
+                        style={{ cursor: 'pointer', accentColor: 'var(--navy)', width: 15, height: 15 }}
+                      />
+                    </td>
                     <td className="text-sm text-muted">{rowNum}</td>
                     <td>
                       <code style={{ fontSize: 12, color: 'var(--navy)', fontFamily: 'var(--mono)', fontWeight: 600 }}>

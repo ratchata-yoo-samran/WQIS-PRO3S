@@ -2,16 +2,18 @@
 
 // Local YOLO is the only trusted analysis path. Do not fall back to random PASS/FAIL.
 
+// verdict: 'pass' | 'fail' | 'review' (AI could not decide) | 'unavailable' (never inspected)
 const buildUnavailableResult = reason => ({
   pass: false,
+  verdict: 'unavailable',
   conf: 0,
   reason,
   source: 'local-yolo-unavailable',
   predictions: [],
   imageMeta: null,
   zones: [
-    { zone:'Local YOLO', area:'0 box', ref:reason, ok:false },
-    { zone:'AI Verdict', area:'REVIEW', ref:'No trusted model result', ok:false },
+    { zone:'Local YOLO', area:'0 box', ref:reason, ok:null },
+    { zone:'AI Verdict', area:'REVIEW', ref:'No trusted model result', ok:null },
   ],
 });
 
@@ -24,10 +26,20 @@ const fileToDataUrl = file => new Promise((resolve, reject) => {
 
 const normalizeAiClass = name => String(name || '').trim().toLowerCase().replace(/\s+/g, '_');
 
-const evaluateLocalPredictions = (predictions = []) => {
+// The cloud server returns corner boxes (bbox); the local one returns centre + size.
+const normalizePrediction = p => p.bbox ? {
+  ...p,
+  x: (p.bbox.x1 + p.bbox.x2) / 2,
+  y: (p.bbox.y1 + p.bbox.y2) / 2,
+  width:  p.bbox.x2 - p.bbox.x1,
+  height: p.bbox.y2 - p.bbox.y1,
+} : p;
+
+// A PASS below `threshold` (Settings, %) needs manual review. A FAIL is never softened.
+const evaluateLocalPredictions = (predictions = [], threshold = 0) => {
   const sorted = [...predictions].sort((a, b) => Number(b.confidence || 0) - Number(a.confidence || 0));
   const top = sorted[0];
-  if (!top) return { pass: false, conf: 0, reason: 'No weld detected' };
+  if (!top) return { pass: false, verdict: 'review', conf: 0, reason: 'No weld detected' };
 
   const getConf = p => Number(p.confidence || 0);
   const getClass = p => normalizeAiClass(p.class);
@@ -38,10 +50,15 @@ const evaluateLocalPredictions = (predictions = []) => {
   const failHit = sorted.find(p => getClass(p).includes('fail') && getConf(p) >= 0.25);
   const passHit = sorted.find(p => getClass(p).includes('pass') && getConf(p) >= 0.50);
 
-  if (notWeldHit) return { pass: false, conf: Math.round(getConf(notWeldHit) * 1000) / 10, reason: 'Not a weld image' };
-  if (failHit) return { pass: false, conf: Math.round(getConf(failHit) * 1000) / 10, reason: 'FAIL detected' };
-  if (passHit) return { pass: true, conf: Math.round(getConf(passHit) * 1000) / 10, reason: 'PASS detected' };
-  return { pass: false, conf: Math.round(getConf(top) * 1000) / 10, reason: 'Low confidence / no trusted PASS box' };
+  if (notWeldHit) return { pass: false, verdict: 'review', conf: Math.round(getConf(notWeldHit) * 1000) / 10, reason: 'Not a weld image' };
+  if (failHit) return { pass: false, verdict: 'fail', conf: Math.round(getConf(failHit) * 1000) / 10, reason: 'FAIL detected' };
+  if (passHit) {
+    const conf = Math.round(getConf(passHit) * 1000) / 10;
+    return conf < threshold
+      ? { pass: false, verdict: 'review', conf, reason: 'Below confidence threshold' }
+      : { pass: true, verdict: 'pass', conf, reason: 'PASS detected' };
+  }
+  return { pass: false, verdict: 'review', conf: Math.round(getConf(top) * 1000) / 10, reason: 'Low confidence / no trusted PASS box' };
 };
 
 const isNotWeldResult = result => {
@@ -61,6 +78,7 @@ const formatAiReason = reason => {
   if (reason === 'FAIL detected') return _t('ai.fail_detected');
   if (reason === 'PASS detected') return _t('ai.pass_detected');
   if (reason === 'Low confidence / no trusted PASS box') return _t('ai.low_conf');
+  if (reason === 'Below confidence threshold') return _t('ai.below_thr');
   if (reason === 'No trusted model result') return _t('ai.no_model');
   return reason;
 };
@@ -68,19 +86,29 @@ const formatAiReason = reason => {
 const getResultLabel = result => {
   if (!result) return 'WAITING';
   if (result.pass) return 'PASS';
+  if (result.verdict === 'unavailable') return 'AI OFFLINE';
   if (isNotWeldResult(result)) return 'NOT A WELD';
-  return 'FAIL';
+  if (result.reason === 'No weld detected') return 'NO WELD';
+  return result.verdict === 'fail' ? 'FAIL' : 'REVIEW';
 };
+
+const RESULT_TONES = {
+  pass: { badge:'success', color:'var(--green)',  soft:'var(--green-soft)',  thumb:'rgba(40,167,69,0.92)', bar:'var(--teal),var(--green)' },
+  fail: { badge:'danger',  color:'var(--red)',    soft:'var(--red-soft)',    thumb:'rgba(220,53,69,0.92)', bar:'var(--orange),var(--red)' },
+  hold: { badge:'warning', color:'var(--orange)', soft:'var(--orange-soft)', thumb:'rgba(200,100,10,0.92)', bar:'var(--orange),var(--orange)' },
+};
+const getTone = result => RESULT_TONES[result.verdict] || RESULT_TONES.hold;
 
 const getResultDescription = result => {
   if (!result) return '';
   if (result.pass) return _t('ai.weld_passed');
+  if (result.verdict === 'unavailable') return _t('ai.offline_desc');
   if (isNotWeldResult(result)) return _t('ai.not_weld_desc');
   if (result.reason === 'No weld detected') return _t('ai.no_weld_desc');
-  return _t('ai.fail_desc');
+  return result.verdict === 'fail' ? _t('ai.fail_desc') : _t('ai.review_desc');
 };
 
-const runLocalAI = async file => {
+const runLocalAI = async (file, threshold) => {
   const imageData = await fileToDataUrl(file);
   const response = await fetch('/api/analyze-weld', {
     method: 'POST',
@@ -89,25 +117,28 @@ const runLocalAI = async file => {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(payload.error || 'Local AI unavailable');
-  const evaluation = evaluateLocalPredictions(payload.predictions || []);
+  const predictions = (payload.predictions || []).map(normalizePrediction);
+  const evaluation = evaluateLocalPredictions(predictions, threshold);
+  const ok = evaluation.verdict === 'pass' ? true : evaluation.verdict === 'fail' ? false : null;
   const verdictArea = evaluation.reason === 'Not a weld image'
     ? 'NOT A WELD'
-    : evaluation.pass ? 'PASS' : 'FAIL/REVIEW';
+    : evaluation.verdict.toUpperCase();
   return {
     pass: evaluation.pass,
+    verdict: evaluation.verdict,
     conf: evaluation.conf,
     reason: evaluation.reason,
     source: payload.source || 'local-yolo',
-    predictions: payload.predictions || [],
+    predictions,
     imageMeta: payload.image || null,
     zones: [
-      { zone:'YOLO Detection', area:`${(payload.predictions || []).length} box`, ref:'Local YOLO', ok:evaluation.pass },
-      { zone:'AI Verdict', area:verdictArea, ref:evaluation.reason, ok:evaluation.pass },
+      { zone:'YOLO Detection', area:`${predictions.length} box`, ref:'Local YOLO', ok },
+      { zone:'AI Verdict', area:verdictArea, ref:evaluation.reason, ok },
     ],
   };
 };
 
-const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, lang }) => {
+const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, settings, lang }) => {
   const t = k => (typeof window !== 'undefined' && window.t) ? window.t(k) : k; // eslint-disable-line no-unused-vars
   const [files,       setFiles]       = React.useState([]);
   const [selected,    setSelected]    = React.useState(null);
@@ -126,7 +157,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
   // Inspection form state
   const [form, setForm] = React.useState({
     projectId:'', weldId:'', weldType:'GTAW (TIG)',
-    welder:'', cert:'', date: new Date().toISOString().slice(0,10),
+    welder:'', cert:'', date: localISODate(),
     inspector:'', comment:'',
   });
   const setF = (k,v) => setForm(f=>({...f,[k]:v}));
@@ -160,24 +191,27 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
 
   // Run AI — parallel batches of 5
   const BATCH_SIZE = 5;
+  const needsAnalysis = f => !results[f.id] || results[f.id].verdict === 'unavailable';
+  const todo = files.filter(needsAnalysis);
+  const threshold = Number(settings?.ai?.confidenceThreshold) || 0;
   const analyze = async () => {
-    if (!files.length) return;
+    if (!todo.length) return;
     setAnalyzing(true);
-    setAnalyzeProgress({ done: 0, total: files.length });
+    setAnalyzeProgress({ done: 0, total: todo.length });
     const newResults = {};
     let done = 0;
 
     // Split into batches
-    for (let i = 0; i < files.length; i += BATCH_SIZE) {
-      const batch = files.slice(i, i + BATCH_SIZE);
+    for (let i = 0; i < todo.length; i += BATCH_SIZE) {
+      const batch = todo.slice(i, i + BATCH_SIZE);
       await Promise.all(batch.map(async f => {
         try {
-          newResults[f.id] = await runLocalAI(f.file);
+          newResults[f.id] = await runLocalAI(f.file, threshold);
         } catch (err) {
           newResults[f.id] = buildUnavailableResult(err.message);
         }
         done++;
-        setAnalyzeProgress({ done, total: files.length });
+        setAnalyzeProgress({ done, total: todo.length });
         // Show partial results while processing
         setResults(prev => ({ ...prev, [f.id]: newResults[f.id] }));
       }));
@@ -185,16 +219,16 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
 
     setAnalyzing(false);
     setAnalyzeProgress({ done: 0, total: 0 });
-    if (files.length > 0) setSelected(files[0].id);
+    setSelected(todo[0].id);
   };
 
   // Save inspection record
   const saveRecord = () => {
     if (!form.projectId || !form.weldId || !form.welder) return;
     const selResult = selected && results[selected];
-    const aiResult  = selResult ? (selResult.pass ? 'pass' : 'fail') : 'pending';
+    const aiResult  = selResult ? (selResult.verdict === 'unavailable' ? 'pending' : selResult.verdict) : 'pending';
     const record = {
-      id: `INS-${String(Date.now()).slice(-4)}`,
+      id: `INS-${Date.now()}`,
       projectId: form.projectId,
       weldId: form.weldId,
       weldType: form.weldType,
@@ -230,7 +264,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
   const saveQCReview = () => {
     if (!form.projectId || !form.weldId.trim() || !form.welder.trim()) return;
     const record = {
-      id: `INS-${String(Date.now()).slice(-4)}`,
+      id: `INS-${Date.now()}`,
       projectId: form.projectId,
       weldId: form.weldId,
       weldType: form.weldType,
@@ -262,7 +296,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
       window.showToast && window.showToast(t('inspect.export_no_support'), 'error');
       return;
     }
-    const analyzed = files.filter(f => results[f.id]);
+    const analyzed = files.filter(f => !needsAnalysis(f));
     if (!analyzed.length) return;
 
     let rootHandle;
@@ -275,22 +309,24 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
     // Create Pass / Fail subfolders
     const passDir = await rootHandle.getDirectoryHandle('Pass', { create: true });
     const failDir = await rootHandle.getDirectoryHandle('Fail', { create: true });
+    const reviewDir = await rootHandle.getDirectoryHandle('Review', { create: true });
 
     setExporting(true);
     setExportProgress(0);
     let done = 0;
     let passCount = 0;
     let failCount = 0;
+    let reviewCount = 0;
 
     for (const f of analyzed) {
       const res = results[f.id];
-      const targetDir = res.pass ? passDir : failDir;
+      const targetDir = res.pass ? passDir : res.verdict === 'fail' ? failDir : reviewDir;
       try {
         const fileHandle = await targetDir.getFileHandle(f.name, { create: true });
         const writable = await fileHandle.createWritable();
         await writable.write(f.file);
         await writable.close();
-        if (res.pass) passCount++; else failCount++;
+        if (res.pass) passCount++; else if (res.verdict === 'fail') failCount++; else reviewCount++;
       } catch(_) { /* skip on error */ }
       done++;
       setExportProgress(Math.round(done / analyzed.length * 100));
@@ -299,7 +335,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
     setExporting(false);
     setExportProgress(0);
     window.showToast && window.showToast(
-      `${t('inspect.export_done')} · ✓ Pass: ${passCount}  ✗ Fail: ${failCount}`,
+      `${t('inspect.export_done')} · ✓ Pass: ${passCount}  ✗ Fail: ${failCount}  ? Review: ${reviewCount}`,
       'success'
     );
   };
@@ -311,7 +347,8 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
 
   const formValid = form.projectId && form.weldId.trim() && form.welder.trim();
   const passCount = Object.values(results).filter(r => r && r.pass).length;
-  const failCount = Object.values(results).filter(r => r && !r.pass).length;
+  const failCount = Object.values(results).filter(r => r && r.verdict === 'fail').length;
+  const reviewCount = Object.values(results).filter(r => r && !r.pass && r.verdict !== 'fail').length;
 
   return (
     <div>
@@ -324,12 +361,13 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
 
       {/* ── Stats summary bar ── */}
       {files.length > 0 && (
-        <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:12,marginBottom:20}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(5,1fr)',gap:12,marginBottom:20}}>
           {[
             {lbl:'ไฟล์ทั้งหมด', val:files.length,                   ico:'M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z', col:'var(--navy)',  bg:'var(--navy-soft)'},
             {lbl:'วิเคราะห์แล้ว', val:Object.keys(results).length,    ico:'M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2', col:'var(--teal)',  bg:'var(--teal-soft)'},
             {lbl:'ผ่าน PASS',    val:passCount,                        ico:'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',                                                                                             col:'var(--green)', bg:'var(--green-soft)'},
             {lbl:'ไม่ผ่าน FAIL', val:failCount,                        ico:'M10 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2m7-2a9 9 0 11-18 0 9 9 0 0118 0z',                                                                   col:'var(--red)',   bg:'var(--red-soft)'},
+            {lbl:'รอตรวจ REVIEW', val:reviewCount,                     ico:'M12 8v4l3 2m6-2a9 9 0 11-18 0 9 9 0 0118 0z', col:'var(--orange)', bg:'var(--orange-soft)'},
           ].map(s=>(
             <div key={s.lbl} style={{background:'var(--white)',borderRadius:'var(--r-md)',padding:'14px 18px',
               border:'1px solid var(--border)',boxShadow:'var(--sh-xs)',display:'flex',alignItems:'center',gap:14}}>
@@ -357,8 +395,8 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
             <div className="card-header">
               <div className="card-title">{t('inspect.upload_title')}</div>
               <div style={{display:'flex',gap:8}}>
-                <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={e=>addFiles(e.target.files)}/>
-                <input ref={folderInputRef} type="file" accept="image/*" multiple webkitdirectory="" hidden onChange={e=>addFiles(e.target.files)}/>
+                <input ref={fileInputRef} type="file" accept="image/*" multiple hidden onChange={e=>{addFiles(e.target.files);e.target.value='';}}/>
+                <input ref={folderInputRef} type="file" accept="image/*" multiple webkitdirectory="" hidden onChange={e=>{addFiles(e.target.files);e.target.value='';}}/>
                 <button className="btn btn-light btn-sm" onClick={()=>fileInputRef.current.click()}>
                   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
                   {t('inspect.upload_file')}
@@ -409,7 +447,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                           {res ? (
                             <span style={{
                               position:'absolute',bottom:4,left:4,right:4,
-                              background:res.pass?'rgba(40,167,69,0.92)':'rgba(220,53,69,0.92)',
+                              background:getTone(res).thumb,
                               color:'white',fontSize:9.5,fontWeight:800,padding:'3px 4px',
                               borderRadius:4,textAlign:'center',backdropFilter:'blur(2px)',
                               letterSpacing:'0.04em'
@@ -439,7 +477,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                     {t('btn.clear')}
                   </button>
                   <button className="btn btn-teal" onClick={analyze}
-                    disabled={analyzing || Object.keys(results).length>0}
+                    disabled={analyzing || !todo.length}
                     style={{minWidth:160,position:'relative',overflow:'hidden'}}>
                     {/* Progress fill */}
                     {analyzing && analyzeProgress.total > 0 && (
@@ -457,7 +495,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                           ? `${analyzeProgress.done} / ${analyzeProgress.total}`
                           : `${t('btn.analyzing')}...`}
                       </>
-                    ) : Object.keys(results).length > 0 ? (
+                    ) : !todo.length ? (
                       <>
                         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="20 6 9 17 4 12"/></svg>
                         {t('inspect.analyzed')} ({Object.keys(results).length})
@@ -521,7 +559,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                 <div style={{display:'flex',alignItems:'center',gap:8}}>
                   <span className="text-sm text-muted">{t('inspect.ai_conf')}:</span>
                   <span style={{fontWeight:700,color:'var(--navy)'}}>{selResult.conf}%</span>
-                  <span className={`badge badge-${selResult.pass?'success':'danger'}`} style={{fontSize:11}}>
+                  <span className={`badge badge-${getTone(selResult).badge}`} style={{fontSize:11}}>
                     {getResultLabel(selResult)}
                   </span>
                 </div>
@@ -578,17 +616,17 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                   {/* Verdict badge */}
                   <div style={{flex:'0 0 160px',display:'flex',flexDirection:'column',alignItems:'center',
                     justifyContent:'center',padding:'18px 12px',borderRadius:'var(--r-md)',textAlign:'center',
-                    background:selResult.pass?'var(--green-soft)':'var(--red-soft)',
-                    border:`2px solid ${selResult.pass?'var(--green)':'var(--red)'}`,gap:8}}>
+                    background:getTone(selResult).soft,
+                    border:`2px solid ${getTone(selResult).color}`,gap:8}}>
                     <div style={{width:52,height:52,borderRadius:'50%',display:'flex',alignItems:'center',
                       justifyContent:'center',
-                      background:selResult.pass?'var(--green)':'var(--red)',color:'white',flexShrink:0}}>
+                      background:getTone(selResult).color,color:'white',flexShrink:0}}>
                       {selResult.pass
                         ? <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>
                         : <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
                       }
                     </div>
-                    <div style={{fontSize:24,fontWeight:900,color:selResult.pass?'var(--green)':'var(--red)',letterSpacing:'0.03em',lineHeight:1}}>
+                    <div style={{fontSize:24,fontWeight:900,color:getTone(selResult).color,letterSpacing:'0.03em',lineHeight:1}}>
                       {getResultLabel(selResult)}
                     </div>
                     <div style={{fontSize:11,color:'var(--text-3)',lineHeight:1.4}}>
@@ -606,13 +644,13 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                         <span style={{fontSize:11,fontWeight:700,color:'var(--text-3)',textTransform:'uppercase',letterSpacing:'0.05em'}}>
                           AI Confidence
                         </span>
-                        <span style={{fontSize:20,fontWeight:900,color:selResult.pass?'var(--green)':'var(--red)',lineHeight:1}}>
+                        <span style={{fontSize:20,fontWeight:900,color:getTone(selResult).color,lineHeight:1}}>
                           {selResult.conf}%
                         </span>
                       </div>
                       <div style={{height:8,background:'var(--bg-alt)',borderRadius:20,overflow:'hidden'}}>
                         <div style={{height:'100%',width:`${selResult.conf}%`,borderRadius:20,
-                          background:`linear-gradient(90deg,${selResult.pass?'var(--teal),var(--green)':'var(--orange),var(--red)'})`,
+                          background:`linear-gradient(90deg,${getTone(selResult).bar})`,
                           transition:'width 0.65s cubic-bezier(0.4,0,0.2,1)'}}/>
                       </div>
                       <div style={{display:'flex',justifyContent:'space-between',marginTop:5,fontSize:10,color:'var(--text-4)'}}>
@@ -635,8 +673,8 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                           </div>
                           <div style={{display:'flex',alignItems:'center',gap:6}}>
                             <span style={{fontWeight:600,color:'var(--text-2)'}}>{z.area}</span>
-                            <span className={`badge badge-${z.ok?'success':'danger'}`} style={{fontSize:10,fontWeight:700}}>
-                              {z.ok?'OK':'NG'}
+                            <span className={`badge badge-${z.ok?'success':z.ok===false?'danger':'warning'}`} style={{fontSize:10,fontWeight:700}}>
+                              {z.ok?'OK':z.ok===false?'NG':'CHECK'}
                             </span>
                           </div>
                         </div>
@@ -750,7 +788,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
             {selResult && (
               <div style={{borderRadius:'var(--r)',padding:'10px 12px',border:'1px solid var(--border-lt)',background:'var(--bg)',fontSize:12.5}}>
                 <div style={{fontSize:11,fontWeight:700,color:'var(--text-3)',textTransform:'uppercase',letterSpacing:'0.05em',marginBottom:4}}>{t('inspect.ai_result')}</div>
-                <span className={`badge badge-${selResult.pass?'success':'danger'}`} style={{fontSize:12}}>
+                <span className={`badge badge-${getTone(selResult).badge}`} style={{fontSize:12}}>
                   {getResultLabel(selResult)} · {selResult.conf}%
                 </span>
               </div>
@@ -881,7 +919,7 @@ const AIInspectScreen = ({ projects, inspections, setInspections, setProjects, l
                   </svg>
                   <span style={{fontWeight:700,fontSize:14,color:'var(--text-1)'}}>{selFile.name}</span>
                   {selResult && (
-                    <span className={`badge badge-${selResult.pass?'success':'danger'}`} style={{fontSize:11}}>
+                    <span className={`badge badge-${getTone(selResult).badge}`} style={{fontSize:11}}>
                       {getResultLabel(selResult)} · {selResult.conf}%
                     </span>
                   )}
