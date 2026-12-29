@@ -1,7 +1,9 @@
 /**
  * Netlify Function — proxy to Render AI server
- * Env var required:  WQIS_AI_URL = https://wqis-ai-server.onrender.com
+ * Optional env var: WQIS_AI_URL overrides the server address below
  */
+const DEFAULT_AI_URL = "https://wqis-ai-server.onrender.com";
+
 exports.handler = async (event) => {
   const CORS = {
     "Access-Control-Allow-Origin":  "*",
@@ -16,14 +18,7 @@ exports.handler = async (event) => {
     return { statusCode: 405, headers: CORS, body: JSON.stringify({ error: "Method not allowed" }) };
   }
 
-  const AI_URL = process.env.WQIS_AI_URL;
-  if (!AI_URL) {
-    return {
-      statusCode: 503,
-      headers: { ...CORS, "Content-Type": "application/json" },
-      body: JSON.stringify({ error: "AI server not configured (WQIS_AI_URL missing)" }),
-    };
-  }
+  const AI_URL = (process.env.WQIS_AI_URL || DEFAULT_AI_URL).replace(/\/+$/, "");
 
   try {
     const body = JSON.parse(event.body || "{}");
@@ -32,7 +27,7 @@ exports.handler = async (event) => {
       method:  "POST",
       headers: { "Content-Type": "application/json" },
       body:    JSON.stringify({ imageData: body.imageData }),
-      // Render free tier may take ~30s on cold start — allow up to 28s
+      // A cold start takes about 2 minutes, longer than a function may wait
       signal: AbortSignal.timeout(28000),
     });
 
@@ -58,7 +53,7 @@ exports.handler = async (event) => {
       headers: { ...CORS, "Content-Type": "application/json" },
       body: JSON.stringify({
         error: isTimeout
-          ? "AI server is waking up — please retry in 30 seconds"
+          ? "AI server is waking up — please retry in about 2 minutes"
           : `Proxy error: ${err.message}`,
       }),
     };
