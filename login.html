@@ -15,7 +15,7 @@
       if(isLocal) document.write('<scr'+'ipt src="generated-users.js"><\/scr'+'ipt>');
     })();
   </script>
-  <script src="auth.js"></script>
+  <script src="auth.js?v=20261229b"></script>
 </head>
 <body>
 
@@ -86,7 +86,7 @@
     </form>
 
     <!-- Register link -->
-    <div style="margin-top:18px;text-align:center">
+    <div id="registerPrompt" style="display:none;margin-top:18px;text-align:center">
       <span style="font-size:12.5px;color:var(--text-3)">ยังไม่มีบัญชี?</span>
       <button type="button" id="showRegister"
         style="background:none;border:none;cursor:pointer;font-size:12.5px;font-weight:700;color:var(--navy);font-family:inherit;margin-left:4px;padding:0;text-decoration:underline;text-underline-offset:2px">
@@ -319,6 +319,7 @@ function shakeCard() {
 const loginCard    = document.querySelector('.login-card:not(#registerCard)');
 const registerCard = document.getElementById('registerCard');
 
+if (Auth.canRegister) document.getElementById('registerPrompt').style.display = 'block';
 document.getElementById('showRegister').addEventListener('click', () => {
   loginCard.style.display    = 'none';
   registerCard.style.display = 'block';

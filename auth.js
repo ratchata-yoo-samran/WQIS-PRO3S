@@ -39,11 +39,14 @@
     });
 
     window.Auth = {
+        // Self-registration has no approval step, so the public site does not offer it
+        canRegister: !IS_WEB,
+
         async login(username, password, remember) {
             const lookup = String(username || '').trim().toLowerCase();
 
-            // Always check locally-registered users first (works on all modes)
-            const regUser = getRegistered().find(u =>
+            // Self-registered accounts are honoured in local mode only
+            const regUser = !IS_WEB && getRegistered().find(u =>
                 u.status !== 'disabled' &&
                 String(u.username || '').toLowerCase() === lookup &&
                 u.password === password
@@ -87,6 +90,7 @@
         },
 
         register(name, username, password, role) {
+            if (IS_WEB) return { ok: false, error: 'กรุณาติดต่อผู้ดูแลระบบเพื่อขอบัญชี' };
             const lookup = String(username || '').trim().toLowerCase();
             if (!name || !lookup || !password) return { ok: false, error: 'กรุณากรอกข้อมูลให้ครบ' };
             if (password.length < 6)            return { ok: false, error: 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร' };
