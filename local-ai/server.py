@@ -76,12 +76,9 @@ def analyze(body: AnalyzeRequest):
         tmp_path = tmp.name
 
     try:
-        from PIL import Image
-        img = Image.open(tmp_path)
-        w, h = img.size
-
         results = model.predict(tmp_path, conf=CONF_THRESH, verbose=False)
         result  = results[0]
+        h, w = result.orig_shape
 
         predictions = []
         for box in result.boxes:

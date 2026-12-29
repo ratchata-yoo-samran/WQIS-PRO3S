@@ -1,7 +1,12 @@
+# CPU-only PyTorch: the default Linux build pulls several GB of CUDA libraries
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.7.1+cpu
+torchvision==0.22.1+cpu
+# Same version the model is trained and run with locally
+ultralytics==8.4.50
+opencv-python==4.12.0.88
+numpy==2.2.6
+Pillow==11.3.0
 fastapi==0.111.0
 uvicorn[standard]==0.30.1
-ultralytics==8.2.18
-Pillow==10.3.0
-python-multipart==0.0.9
 pydantic==2.7.1
-numpy==1.26.4
