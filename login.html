@@ -15,7 +15,7 @@
       if(isLocal) document.write('<scr'+'ipt src="generated-users.js"><\/scr'+'ipt>');
     })();
   </script>
-  <script src="auth.js?v=20261229b"></script>
+  <script src="auth.js?v=20261229c"></script>
 </head>
 <body>
 
@@ -201,17 +201,12 @@ pwToggle.addEventListener('click', () => {
 });
 
 // Demo accounts
-const DEMO_FALLBACK = [
-  { username:'admin',     password:'pro3s@admin', role:'admin',     label:'ผู้ดูแลระบบ' },
-  { username:'inspector', password:'weld@2024',   role:'inspector', label:'ผู้ตรวจสอบ' },
-  { username:'viewer',    password:'view@2024',   role:'viewer',    label:'ผู้ชม' },
-];
-const DEMOS = (Array.isArray(window.WQIS_USERS) && window.WQIS_USERS.length)
-  ? window.WQIS_USERS.filter(u => u.status !== 'disabled').map(u => ({
-      username: u.username, password: u.password, role: u.role,
-      label: u.role === 'admin' ? 'ผู้ดูแลระบบ' : u.role === 'inspector' ? 'ผู้ตรวจสอบ' : 'ผู้ชม',
-    }))
-  : DEMO_FALLBACK;
+const DEMOS = Auth.demoAccounts.map(u => ({
+  username: u.username, password: u.password, role: u.role,
+  label: u.role === 'admin' ? 'ผู้ดูแลระบบ' : u.role === 'inspector' ? 'ผู้ตรวจสอบ' : 'ผู้ชม',
+}));
+// The toggle and list share one wrapper
+if (!DEMOS.length) document.getElementById('demoToggle').parentElement.style.display = 'none';
 
 const ROLE_COLORS = {
   admin:     { bg:'rgba(27,58,107,0.10)', color:'#1B3A6B' },

@@ -94,17 +94,9 @@ const Login = ({ onLogin, theme, onToggleTheme, lang }) => {
   const [shaking,  setShaking]  = React.useState(false);
   const [demoOpen, setDemoOpen] = React.useState(false);
 
-  const DEMOS_FALLBACK = [
-    { username:'admin',     password:'pro3s@admin', role:'admin',     label: t('role.admin') },
-    { username:'inspector', password:'weld@2024',   role:'inspector', label: t('role.inspector') },
-    { username:'viewer',    password:'view@2024',   role:'viewer',    label: t('role.viewer') },
-  ];
-  const DEMOS = (typeof window !== 'undefined' && Array.isArray(window.WQIS_USERS) && window.WQIS_USERS.length)
-    ? window.WQIS_USERS.filter(u => u.status !== 'disabled').map(u => ({
-        username: u.username, password: u.password, role: u.role,
-        label: t(`role.${u.role}`) || u.role,
-      }))
-    : DEMOS_FALLBACK;
+  const DEMOS = Auth.demoAccounts.map(u => ({
+    username: u.username, password: u.password, role: u.role,
+  }));
 
   const ROLE_BADGE = { admin:'badge-navy', inspector:'badge-teal', viewer:'badge-gray' };
 
@@ -210,7 +202,7 @@ const Login = ({ onLogin, theme, onToggleTheme, lang }) => {
         </form>
 
         {/* Demo accounts */}
-        <div className="login-demo-wrap">
+        {DEMOS.length > 0 && <div className="login-demo-wrap">
           <button className="login-demo-toggle" onClick={() => setDemoOpen(o => !o)}>
             <svg width="11" height="11" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2"
                  style={{transform: demoOpen ? 'rotate(180deg)' : 'none', transition:'transform 0.2s'}}>
@@ -231,7 +223,7 @@ const Login = ({ onLogin, theme, onToggleTheme, lang }) => {
               ))}
             </div>
           )}
-        </div>
+        </div>}
       </div>
 
       <div className="login-footer">

@@ -42,6 +42,9 @@
         // Self-registration has no approval step, so the public site does not offer it
         canRegister: !IS_WEB,
 
+        // Accounts the login screens may list; never on the public site
+        demoAccounts: IS_WEB ? [] : USERS.filter(u => u.status !== 'disabled'),
+
         async login(username, password, remember) {
             const lookup = String(username || '').trim().toLowerCase();
 
